@@ -14,6 +14,9 @@
 
 #if ESP_IDF_VERSION_MAJOR >= 5
 #include <esp_private/periph_ctrl.h>
+#if ESP_IDF_VERSION_MAJOR >= 6 && defined(CONFIG_IDF_TARGET_ESP32)
+#include <hal/i2s_ll.h>
+#endif
 #else
 #include <driver/periph_ctrl.h>
 #endif
@@ -188,7 +191,15 @@ void i2s_bus_init(i2s_bus_config *cfg)
     // Invert word select signal
     gpio_setup_out(cfg->clock, I2S1O_WS_OUT_IDX, true);
 
+#if ESP_IDF_VERSION_MAJOR >= 6 && defined(CONFIG_IDF_TARGET_ESP32)
+    // Unlike i2s_ll_reset_register(), release reset without pulsing it.
+    PERIPH_RCC_ATOMIC() {
+        i2s_ll_enable_bus_clock(1, true);
+        DPORT_CLEAR_PERI_REG_MASK(DPORT_PERIP_RST_EN_REG, DPORT_I2S1_RST);
+    }
+#else
     periph_module_enable(PERIPH_I2S1_MODULE);
+#endif
 
     i2s_dev_t *dev = &I2S1;
 
@@ -310,5 +321,13 @@ void i2s_deinit()
     free((void *)i2s_state.dma_desc_a);
     free((void *)i2s_state.dma_desc_b);
 
+#if ESP_IDF_VERSION_MAJOR >= 6 && defined(CONFIG_IDF_TARGET_ESP32)
+    // Leave I2S1 in reset after gating its bus clock, as on IDF 5.
+    PERIPH_RCC_ATOMIC() {
+        i2s_ll_enable_bus_clock(1, false);
+        DPORT_SET_PERI_REG_MASK(DPORT_PERIP_RST_EN_REG, DPORT_I2S1_RST);
+    }
+#else
     periph_module_disable(PERIPH_I2S1_MODULE);
+#endif
 }
